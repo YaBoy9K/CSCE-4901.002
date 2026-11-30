@@ -1,91 +1,21 @@
-const API_URL = "/api/instructor/dashboard";
-
-const demoDashboard = {
-  summary: {
-    activeLabs: 12,
-    activeLabsTrend: "3 more than yesterday",
-    studentsInProgress: 18,
-    studentsInProgressTrend: "Across 4 scenarios",
-    completedThisWeek: 27,
-    completedThisWeekTrend: "18% more than last week",
-    needsAttention: 3,
-    needsAttentionTrend: "No activity for over 30 min",
-  },
-  attempts: [
-    {
-      id: "attempt-1042",
-      student: "Maya Rodriguez",
-      initials: "MR",
-      scenario: "DNS resolution failure",
-      status: "in-progress",
-      statusLabel: "In progress",
-      progress: 68,
-      lastActivity: "2 min ago",
-      elapsed: "18 min",
-      events: [
-        { type: "complete", label: "Lab launched", description: "The isolated DNS lab is running.", timestamp: "10:14 AM" },
-        { type: "complete", label: "SSH connected", description: "Student connected to the client container.", timestamp: "10:15 AM" },
-        { type: "complete", label: "Testing connectivity", description: "Connectivity checks recorded by the lab.", timestamp: "10:21 AM" },
-        { type: "current", label: "Checking DNS", description: "Student is investigating name resolution.", timestamp: "10:29 AM" },
-        { type: "pending", label: "Changing configuration", description: "Waiting for a configuration change.", timestamp: "Not started" },
-        { type: "pending", label: "Validating repair", description: "Validation will run after submission.", timestamp: "Not started" },
-      ],
-    },
-    {
-      id: "attempt-1041",
-      student: "Ethan Nguyen",
-      initials: "EN",
-      scenario: "Web server unreachable",
-      status: "needs-attention",
-      statusLabel: "Needs attention",
-      progress: 42,
-      lastActivity: "38 min ago",
-      elapsed: "31 min",
-      events: [
-        { type: "complete", label: "Lab launched", description: "The isolated web server lab is running.", timestamp: "9:45 AM" },
-        { type: "complete", label: "SSH connected", description: "Student connected to the client container.", timestamp: "9:47 AM" },
-        { type: "complete", label: "Testing connectivity", description: "Connectivity checks recorded by the lab.", timestamp: "9:52 AM" },
-        { type: "warning", label: "No recent activity", description: "No new progress event in the last 30 minutes.", timestamp: "10:16 AM" },
-      ],
-    },
-    {
-      id: "attempt-1039",
-      student: "Priya Shah",
-      initials: "PS",
-      scenario: "DNS resolution failure",
-      status: "in-progress",
-      statusLabel: "In progress",
-      progress: 84,
-      lastActivity: "5 min ago",
-      elapsed: "22 min",
-      events: [
-        { type: "complete", label: "Lab launched", description: "The isolated DNS lab is running.", timestamp: "9:08 AM" },
-        { type: "complete", label: "SSH connected", description: "Student connected to the client container.", timestamp: "9:09 AM" },
-        { type: "complete", label: "Checking DNS", description: "Student identified a resolver configuration issue.", timestamp: "9:20 AM" },
-        { type: "complete", label: "Changing configuration", description: "A new resolver configuration was applied.", timestamp: "9:25 AM" },
-        { type: "current", label: "Validating repair", description: "Waiting for the student to submit validation.", timestamp: "9:29 AM" },
-      ],
-    },
-    {
-      id: "attempt-1037",
-      student: "Jordan Lee",
-      initials: "JL",
-      scenario: "Routing table misconfiguration",
-      status: "completed",
-      statusLabel: "Completed",
-      progress: 100,
-      lastActivity: "1 hr ago",
-      elapsed: "26 min",
-      events: [
-        { type: "complete", label: "Lab launched", description: "The isolated routing lab is running.", timestamp: "8:32 AM" },
-        { type: "complete", label: "SSH connected", description: "Student connected to the client container.", timestamp: "8:33 AM" },
-        { type: "complete", label: "Testing connectivity", description: "Connectivity checks recorded by the lab.", timestamp: "8:40 AM" },
-        { type: "complete", label: "Changing configuration", description: "The route was repaired.", timestamp: "8:51 AM" },
-        { type: "complete", label: "Validation passed", description: "Automated lab validation passed.", timestamp: "8:58 AM" },
-      ],
-    },
-  ],
-};
+/*
+ * Owner:     Trevor Levy
+ * Branch:    trevor/instructor-api-integration
+ * What:      Instructor dashboard now shows LIVE data from the backend:
+ *            active attempts, student, scenario, status, high-level progress
+ *            events and the validation result. The Sprint 2 demo data is gone;
+ *            if the backend is down the page says so instead of faking rows.
+ *            Refreshes automatically every 10 seconds.
+ * Why Trevor: Instructor frontend integration is his task.
+ * Depends on: Muddabir's GET /api/instructor/dashboard (docs/backend-api.md).
+ *            Never talks to the Scenario Manager or Docker.
+ * Needed by: Nobody else; this is the end of the chain (Instructor sees result).
+ */
+const API_BASE = (window.DNE_CONFIG && window.DNE_CONFIG.apiBase) || "http://localhost:8000";
+const API_URL = `${API_BASE}/api/instructor/dashboard`;
+const SCENARIOS_URL = `${API_BASE}/api/scenarios`;
+const ASSIGN_URL = `${API_BASE}/api/assignments`;
+const REFRESH_MS = 10000;
 
 const state = {
   dashboard: null,
@@ -145,13 +75,54 @@ function statusBadge(attempt) {
   return `<span class="status-badge ${statusClass}"><span class="status-dot status-dot-${dotClass}" aria-hidden="true"></span>${escapeHtml(attempt.statusLabel)}</span>`;
 }
 
+const VALIDATION_LABELS = { pass: "PASS", fail: "FAIL", error: "Error", not_submitted: "Not submitted" };
+
+function validationBadge(attempt) {
+  const status = (attempt.validation && attempt.validation.status) || "not_submitted";
+  const label = VALIDATION_LABELS[status] || status;
+  return `<span class="result-badge result-${escapeHtml(status)}">${escapeHtml(label)}</span>`;
+}
+
+function validationDetails(attempt) {
+  const validation = attempt.validation;
+  if (!validation || validation.status === "not_submitted") {
+    return '<p class="validation-empty">No validation requested yet.</p>';
+  }
+  const details = validation.details || {};
+  const rows = Object.entries(details)
+    .filter(([, value]) => value !== null && value !== undefined)
+    .map(([key, value]) => `<dt>${escapeHtml(key.replaceAll("_", " "))}</dt><dd>${escapeHtml(value)}</dd>`)
+    .join("");
+  return `
+    <div class="validation-block">
+      <div class="validation-head">${validationBadge(attempt)}<small>${escapeHtml(validation.attempts)} check(s)</small></div>
+      <p>${escapeHtml(validation.message || "")}</p>
+      ${rows ? `<details><summary>Validator details (instructor only)</summary><dl class="validation-details">${rows}</dl></details>` : ""}
+    </div>`;
+}
+
+function diagnosisBlock(attempt) {
+  const diagnosis = attempt.diagnosis;
+  if (!diagnosis) {
+    return '<p class="validation-empty">No diagnosis submitted yet.</p>';
+  }
+  return `
+    <div class="validation-block">
+      <div class="validation-head"><strong>Student diagnosis</strong></div>
+      <dl class="validation-details">
+        <dt>root cause</dt><dd>${escapeHtml(diagnosis.rootCause)}</dd>
+        <dt>fix applied</dt><dd>${escapeHtml(diagnosis.fixApplied)}</dd>
+      </dl>
+    </div>`;
+}
+
 function renderAttempts() {
   const attempts = state.dashboard.attempts.filter((attempt) => {
     return state.filter === "all" || attempt.status === state.filter;
   });
 
   if (!attempts.length) {
-    elements.attemptsTable.innerHTML = '<tr><td class="table-empty" colspan="6">No attempts match this filter.</td></tr>';
+    elements.attemptsTable.innerHTML = '<tr><td class="table-empty" colspan="7">No attempts match this filter.</td></tr>';
     return;
   }
 
@@ -165,6 +136,7 @@ function renderAttempts() {
       </td>
       <td class="scenario-cell" title="${escapeHtml(attempt.scenario)}">${escapeHtml(attempt.scenario)}</td>
       <td>${statusBadge(attempt)}</td>
+      <td>${validationBadge(attempt)}</td>
       <td class="progress-cell">
         <div class="progress-track" aria-hidden="true"><div class="progress-fill" style="width: ${Math.max(0, Math.min(100, Number(attempt.progress) || 0))}%"></div></div>
         <span class="progress-number">${escapeHtml(attempt.progress)}% complete</span>
@@ -200,6 +172,8 @@ function renderProgress(attempt) {
       </div>
       ${statusBadge(attempt)}
     </div>
+    ${validationDetails(attempt)}
+    ${diagnosisBlock(attempt)}
     <ol class="timeline">
       ${attempt.events.map((event) => `
         <li class="timeline-item ${event.type}">
@@ -233,6 +207,10 @@ function showToast(message) {
   showToast.timeoutId = window.setTimeout(() => elements.toast.classList.remove("visible"), 3000);
 }
 
+function renderEmptyAttempts(message) {
+  elements.attemptsTable.innerHTML = `<tr><td class="table-empty" colspan="7">${escapeHtml(message)}</td></tr>`;
+}
+
 async function loadDashboard() {
   try {
     const response = await fetch(API_URL, { headers: { Accept: "application/json" } });
@@ -241,20 +219,37 @@ async function loadDashboard() {
     }
 
     state.dashboard = await response.json();
-    setDataStatus("Live backend data", "success");
+    setDataStatus(`Live backend data · updated ${new Date().toLocaleTimeString()}`, "success");
   } catch (error) {
-    console.info("Using dashboard demo data until the backend endpoint is available.", error);
-    state.dashboard = demoDashboard;
-    setDataStatus("Demo data · backend unavailable", "warning");
+    console.error("Could not load the instructor dashboard.", error);
+    if (!state.dashboard) {
+      setDataStatus("Backend unavailable · no data to show", "danger");
+      renderEmptyAttempts("The backend is not reachable. Start it on port 8000 and this page will refresh itself.");
+    } else {
+      setDataStatus("Backend unavailable · showing last data received", "warning");
+    }
+    return;
   }
 
   renderSummary(state.dashboard.summary);
-  renderAttempts();
-  renderProgress(null);
+  if (!state.dashboard.attempts.length) {
+    renderEmptyAttempts("No attempts yet. Rows appear when a student launches a lab.");
+  } else {
+    renderAttempts();
+  }
+  // Keep the selected attempt's timeline fresh across refreshes.
+  const selected = state.dashboard.attempts.find((candidate) => candidate.id === state.selectedAttemptId);
+  renderProgress(selected || null);
+  if (!selected) {
+    state.selectedAttemptId = null;
+  }
 }
 
 elements.filter.addEventListener("change", (event) => {
   state.filter = event.target.value;
+  if (!state.dashboard || !state.dashboard.attempts.length) {
+    return;
+  }
   renderAttempts();
 });
 
@@ -264,8 +259,74 @@ elements.closeProgress.addEventListener("click", () => {
   renderProgress(null);
 });
 
+const assign = {
+  panel: document.querySelector("#assign-panel"),
+  form: document.querySelector("#assign-form"),
+  scenario: document.querySelector("#assign-scenario"),
+  student: document.querySelector("#assign-student"),
+  due: document.querySelector("#assign-due"),
+  submit: document.querySelector("#assign-submit"),
+};
+
+async function openAssignPanel() {
+  assign.panel.hidden = false;
+  try {
+    const response = await fetch(SCENARIOS_URL, { headers: { Accept: "application/json" } });
+    if (!response.ok) {
+      throw new Error(`Scenarios API returned ${response.status}`);
+    }
+    const scenarios = await response.json();
+    assign.scenario.innerHTML = scenarios
+      .map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.title)} (${escapeHtml(s.difficulty)})</option>`)
+      .join("");
+  } catch (error) {
+    console.error("Could not load scenarios.", error);
+    showToast("Could not load scenarios. Is the backend running?");
+    assign.panel.hidden = true;
+    return;
+  }
+  assign.student.focus();
+}
+
+async function submitAssignment(event) {
+  event.preventDefault();
+  assign.submit.disabled = true;
+  try {
+    const response = await fetch(ASSIGN_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({
+        scenario_id: Number(assign.scenario.value),
+        student_name: assign.student.value.trim(),
+        due_date: assign.due.value.trim() || null,
+      }),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(body.detail || `Assignment failed (${response.status})`);
+    }
+    showToast(`Assigned "${body.scenario_title}" to ${body.student_name}.`);
+    assign.form.reset();
+    assign.panel.hidden = true;
+    loadDashboard();
+  } catch (error) {
+    showToast(error.message || "Could not create the assignment.");
+  } finally {
+    assign.submit.disabled = false;
+  }
+}
+
 document.querySelector("#create-scenario-button").addEventListener("click", () => {
-  showToast("Scenario creation will be connected to the scenario API.");
+  if (assign.panel.hidden) {
+    openAssignPanel();
+  } else {
+    assign.panel.hidden = true;
+  }
 });
+document.querySelector("#assign-cancel").addEventListener("click", () => { assign.panel.hidden = true; });
+assign.form.addEventListener("submit", submitAssignment);
+
+setText("#today", new Date().toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" }));
 
 loadDashboard();
+window.setInterval(loadDashboard, REFRESH_MS);
