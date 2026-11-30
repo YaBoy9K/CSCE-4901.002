@@ -73,7 +73,7 @@
             </button>
             <button class="button button-primary" type="button" id="create-scenario-button">
               <span aria-hidden="true">+</span>
-              Create scenario
+              Assign scenario
             </button>
           </div>
         </header>
@@ -81,14 +81,32 @@
         <div class="content">
           <section class="welcome-row">
             <div>
-              <p class="eyebrow">Sunday, November 1, 2026</p>
-              <h2>Good afternoon, Trevor</h2>
+              <p class="eyebrow" id="today">Today</p>
+              <h2>Instructor dashboard</h2>
               <p class="muted">Here is what is happening across your active labs.</p>
             </div>
             <div class="data-status" id="data-status" role="status">
               <span class="status-dot status-dot-warning" aria-hidden="true"></span>
               Loading dashboard data
             </div>
+          </section>
+
+          <section class="assign-panel" id="assign-panel" hidden aria-label="Assign a scenario">
+            <form id="assign-form" class="assign-form">
+              <label>Scenario
+                <select id="assign-scenario" required></select>
+              </label>
+              <label>Student name
+                <input id="assign-student" type="text" required maxlength="80" placeholder="e.g. Maya Rodriguez" />
+              </label>
+              <label>Due (optional)
+                <input id="assign-due" type="text" maxlength="40" placeholder="e.g. Dec 5" />
+              </label>
+              <div class="assign-actions">
+                <button class="button button-primary" type="submit" id="assign-submit">Assign</button>
+                <button class="button" type="button" id="assign-cancel">Cancel</button>
+              </div>
+            </form>
           </section>
 
           <section class="metric-grid" aria-label="Dashboard summary">
@@ -150,6 +168,7 @@
                       <th scope="col">Student</th>
                       <th scope="col">Scenario</th>
                       <th scope="col">Status</th>
+                      <th scope="col">Validation</th>
                       <th scope="col">Progress</th>
                       <th scope="col">Last activity</th>
                       <th scope="col"><span class="sr-only">View</span></th>
@@ -157,7 +176,7 @@
                   </thead>
                   <tbody id="attempts-table">
                     <tr>
-                      <td class="table-empty" colspan="6">Loading attempts...</td>
+                      <td class="table-empty" colspan="7">Loading attempts...</td>
                     </tr>
                   </tbody>
                 </table>
@@ -183,6 +202,7 @@
     </div>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="./config.js"></script>
     <script src="./app.js" defer></script>
   </body>
 </html>

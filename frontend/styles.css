@@ -857,3 +857,82 @@ tbody tr.selected {
     padding-inline: 15px;
   }
 }
+
+/* Sprint 3 (Trevor Levy, trevor/instructor-api-integration): validation result */
+.result-badge {
+  display: inline-block;
+  padding: 5px 8px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  background: #edf0f6;
+  color: #5b6478;
+}
+
+.result-badge.result-pass {
+  background: var(--green-soft);
+  color: #27885e;
+}
+
+.result-badge.result-fail {
+  background: var(--orange-soft);
+  color: #c9772d;
+}
+
+.result-badge.result-error {
+  background: #f9e1e1;
+  color: #b13a3a;
+}
+
+.validation-block,
+.validation-empty {
+  margin: 16px 0;
+  padding: 12px;
+  border-radius: 8px;
+  background: #f6f8fc;
+  font-size: 12px;
+}
+
+.validation-empty {
+  color: #7a8396;
+}
+
+.validation-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.validation-details {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 8px 0 0;
+  font-size: 11px;
+}
+
+.validation-details dt {
+  color: #7a8396;
+  text-transform: capitalize;
+}
+
+.validation-details dd {
+  margin: 0;
+  font-family: ui-monospace, monospace;
+}
+
+/* Seven columns now: tighten cell padding so "Last activity" stays visible at ~1280px. */
+.attempts-panel th,
+.attempts-panel td {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+/* Assign scenario panel (Trevor, Sprint 3) */
+.assign-panel { margin-bottom: 20px; padding: 18px 20px; border: 1px solid var(--border, #d8dee9); border-radius: 12px; background: var(--surface, #fff); }
+.assign-panel[hidden] { display: none; }
+.assign-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: end; }
+.assign-form label { display: flex; flex-direction: column; gap: 6px; font-size: .85rem; font-weight: 600; }
+.assign-form input, .assign-form select { padding: 9px 10px; border: 1px solid var(--border, #c9d1de); border-radius: 8px; font: inherit; }
+.assign-actions { grid-column: 1 / -1; display: flex; gap: 10px; }
+@media (max-width: 720px) { .assign-form { grid-template-columns: 1fr; } }
