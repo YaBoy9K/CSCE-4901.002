@@ -18,3 +18,12 @@ button.secondary { background: #273a58; color: #e8eef7; } button.ghost { backgro
 label { display: block; margin: 16px 0 6px; font-weight: 700; } textarea { width: 100%; min-height: 110px; resize: vertical; border-radius: 10px; border: 1px solid #344762; background: #0a1322; color: #e8eef7; padding: 12px; }
 .button-row { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }.status { color: #a9bdd4; min-height: 24px; }
 @media (max-width: 760px) { .two-col, .meta-grid { grid-template-columns: 1fr; } }
+input { flex: 1; min-width: 0; border-radius: 10px; border: 1px solid #344762; background: #0a1322; color: #e8eef7; padding: 11px 12px; font: inherit; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+.spaced { margin-top: 18px; } .small { font-size: .88rem; } code { background: #050a12; padding: 2px 6px; border-radius: 6px; }
+.button-row.left { justify-content: flex-start; flex-wrap: wrap; } .button-row { flex-wrap: wrap; }
+.note.error, .status.error { color: #ffb4b4; } .status.ok { color: #8df1d9; }
+.result { margin-top: 18px; padding: 14px 16px; border-radius: 12px; display: flex; flex-direction: column; gap: 4px; border: 1px solid; }
+.result strong { font-size: 1.4rem; letter-spacing: .06em; }
+.result-pass { background: #0f3a33; border-color: #2b8f7f; color: #8df1d9; }
+.result-fail { background: #3b1a22; border-color: #a2465a; color: #ffb4c0; }
