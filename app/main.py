@@ -1,8 +1,20 @@
-from contextlib import asynccontextmanager
-from fastapi import FastAPI, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
+"""FastAPI backend for DNE.
 
+Owner: Muddabir Masood (branch muddabir/scenario-manager-integration).
+Talks to the Scenario Manager over HTTP only (app/manager_client.py).
+Contract: docs/backend-api.md
+"""
+import os
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from starlette.responses import JSONResponse
+
+from . import service
 from .database import connect, init_db
+from .manager_client import ManagerClient
+from .schemas import AssignmentIn, AttemptIn, SubmissionIn
 
 
 @asynccontextmanager
@@ -11,133 +23,114 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="DNE Sprint 2 Backend Prototype", version="0.2.0", lifespan=lifespan)
+DEV_ORIGINS = ["http://localhost:5173", "http://localhost:5174", "http://localhost:8080",
+               "http://127.0.0.1:5173", "http://127.0.0.1:8080"]
+
+
+def cors_origins() -> list[str]:
+    """Localhost dev origins plus any in DNE_CORS_ORIGINS (comma-separated)."""
+    extra = os.environ.get("DNE_CORS_ORIGINS", "")
+    return DEV_ORIGINS + [o.strip().rstrip("/") for o in extra.split(",") if o.strip()]
+
+
+app = FastAPI(title="DNE Backend", version="0.3.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://localhost:5174", "http://localhost:8080"],
+    allow_origins=cors_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 
+@app.exception_handler(service.ApiError)
+async def api_error(request, exc: service.ApiError):
+    return JSONResponse({"error": exc.code, "detail": exc.detail}, status_code=exc.status_code)
+
+
+_manager: ManagerClient | None = None
+
+
+def get_manager() -> ManagerClient:
+    global _manager
+    if _manager is None:
+        _manager = ManagerClient.from_env()
+    return _manager
+
+
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "mode": "sprint2-prototype"}
+    return {"status": "ok", "mode": "sprint3-integration"}
 
 
 @app.get("/api/scenarios")
 def scenarios():
     with connect() as conn:
-        rows = conn.execute("SELECT * FROM scenarios ORDER BY id").fetchall()
-    return [dict(row) for row in rows]
+        return service.list_scenarios(conn)
+
+
+@app.get("/api/students")
+def students():
+    with connect() as conn:
+        return service.list_students(conn)
 
 
 @app.get("/api/assignments")
-def assignments():
+def assignments(student: str | None = None):
     with connect() as conn:
-        rows = conn.execute("SELECT * FROM assignments ORDER BY id").fetchall()
-    return [dict(row) for row in rows]
+        return service.list_assignments(conn, student=student)
+
+
+@app.post("/api/assignments")
+def create_assignment(body: AssignmentIn):
+    with connect() as conn:
+        return service.create_assignment(conn, body.scenario_id, body.student_name, body.due_date)
+
+
+@app.post("/api/attempts")
+def create_attempt(body: AttemptIn):
+    with connect() as conn:
+        return service.create_attempt(conn, body.assignment_id)
+
+
+@app.post("/api/attempts/{attempt_id}/launch")
+def launch(attempt_id: int, mgr: ManagerClient = Depends(get_manager)):
+    with connect() as conn:
+        return service.launch(conn, mgr, attempt_id)
+
+
+@app.post("/api/attempts/{attempt_id}/reset")
+def reset(attempt_id: int, mgr: ManagerClient = Depends(get_manager)):
+    with connect() as conn:
+        return service.reset(conn, mgr, attempt_id)
+
+
+@app.post("/api/attempts/{attempt_id}/submit")
+def submit(attempt_id: int, body: SubmissionIn):
+    with connect() as conn:
+        return service.submit_diagnosis(conn, attempt_id, body.root_cause, body.fix_applied)
+
+
+@app.post("/api/attempts/{attempt_id}/validate")
+def validate(attempt_id: int, mgr: ManagerClient = Depends(get_manager)):
+    with connect() as conn:
+        return service.validate(conn, mgr, attempt_id)
+
+
+@app.post("/api/attempts/{attempt_id}/stop")
+def stop(attempt_id: int, mgr: ManagerClient = Depends(get_manager)):
+    with connect() as conn:
+        return service.stop(conn, mgr, attempt_id)
 
 
 @app.get("/api/attempts/{attempt_id}/status")
-def attempt_status(attempt_id: int):
+def attempt_status(attempt_id: int, mgr: ManagerClient = Depends(get_manager)):
     with connect() as conn:
-        row = conn.execute("SELECT * FROM attempts WHERE id = ?", (attempt_id,)).fetchone()
-    if row is None:
-        raise HTTPException(status_code=404, detail="Attempt not found")
-    return dict(row)
-
-
-def _initials(name: str) -> str:
-    parts = [p for p in name.split() if p]
-    return "".join(p[0].upper() for p in parts[:2]) or "ST"
+        return service.status(conn, mgr, attempt_id)
 
 
 @app.get("/api/instructor/dashboard")
 def instructor_dashboard():
-    """Sprint 2 checkpoint endpoint matching Trevor's existing frontend contract.
-
-    This uses seeded prototype data from SQLite. It does not read Docker or the
-    Scenario Manager yet; live lab integration is intentionally deferred.
-    """
     with connect() as conn:
-        attempt_rows = conn.execute(
-            """
-            SELECT
-                a.id,
-                a.status,
-                a.progress,
-                a.last_activity,
-                a.elapsed,
-                a.validation_status,
-                asg.student_name,
-                s.title AS scenario
-            FROM attempts a
-            JOIN assignments asg ON asg.id = a.assignment_id
-            JOIN scenarios s ON s.id = asg.scenario_id
-            ORDER BY a.id
-            """
-        ).fetchall()
-
-        attempts = []
-        for row in attempt_rows:
-            events = conn.execute(
-                """
-                SELECT event_type, label, description, timestamp
-                FROM progress_events
-                WHERE attempt_id = ?
-                ORDER BY id
-                """,
-                (row["id"],),
-            ).fetchall()
-
-            status = row["status"]
-            status_label = {
-                "in-progress": "In progress",
-                "needs-attention": "Needs attention",
-                "completed": "Completed",
-            }.get(status, status.replace("-", " ").title())
-
-            attempts.append(
-                {
-                    "id": f"attempt-{row['id']}",
-                    "student": row["student_name"],
-                    "initials": _initials(row["student_name"]),
-                    "scenario": row["scenario"],
-                    "status": status,
-                    "statusLabel": status_label,
-                    "progress": row["progress"],
-                    "lastActivity": row["last_activity"],
-                    "elapsed": row["elapsed"],
-                    "events": [
-                        {
-                            "type": event["event_type"],
-                            "label": event["label"],
-                            "description": event["description"],
-                            "timestamp": event["timestamp"],
-                        }
-                        for event in events
-                    ],
-                }
-            )
-
-    active_labs = sum(a["status"] in {"in-progress", "needs-attention"} for a in attempts)
-    students_in_progress = sum(a["status"] == "in-progress" for a in attempts)
-    completed = sum(a["status"] == "completed" for a in attempts)
-    needs_attention = sum(a["status"] == "needs-attention" for a in attempts)
-
-    return {
-        "summary": {
-            "activeLabs": active_labs,
-            "activeLabsTrend": "Sprint 2 seeded prototype data",
-            "studentsInProgress": students_in_progress,
-            "studentsInProgressTrend": "DNS prototype scenario",
-            "completedThisWeek": completed,
-            "completedThisWeekTrend": "Live history comes in a later sprint",
-            "needsAttention": needs_attention,
-            "needsAttentionTrend": "No live inactivity detection yet",
-        },
-        "attempts": attempts,
-    }
+        return service.dashboard(conn)
