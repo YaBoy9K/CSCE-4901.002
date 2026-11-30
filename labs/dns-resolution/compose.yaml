@@ -1,3 +1,5 @@
+name: dne-dns-lab
+
 services:
 
   router:
@@ -32,7 +34,9 @@ services:
     ports:
       - "22001:22"
     volumes:
-      - ./client/resolv.conf:/etc/resolv.conf
+      # The Scenario Manager points DNE_RESOLV_FILE at a per-run file under .runtime/
+      # so injecting/resetting the fault never edits tracked files.
+      - ${DNE_RESOLV_FILE:-./client/resolv.conf}:/etc/resolv.conf
     networks:
       client_net:
         ipv4_address: 10.10.1.10
